@@ -782,6 +782,36 @@ ${urls
   fs.writeFileSync(`${OUTPUT_DIR}/sitemap.xml`, xml);
 }
 
+function generateRss(posts: Post[]) {
+  const items = [...posts]
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .map((p) => {
+      const url = `${config.siteUrl}${p.path}`;
+      return `    <item>
+      <title>${escapeHtml(p.title)}</title>
+      <link>${url}</link>
+      <guid>${url}</guid>
+      <pubDate>${new Date(p.date).toUTCString()}</pubDate>
+      <description>${escapeHtml(p.description || "")}</description>
+    </item>`;
+    })
+    .join("\n");
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>${escapeHtml(config.name)}</title>
+    <link>${config.siteUrl}</link>
+    <description>${escapeHtml(config.description)}</description>
+    <language>en</language>
+    <atom:link href="${config.siteUrl}/feed.xml" rel="self" type="application/rss+xml"/>
+${items}
+  </channel>
+</rss>`;
+
+  fs.writeFileSync(`${OUTPUT_DIR}/feed.xml`, xml);
+}
+
 function generateRobotsTxt() {
   const template = fs.readFileSync(`${TEMPLATES_DIR}/robots.txt`, "utf-8");
   const robotsTxt = template.replace(/{{siteUrl}}/g, config.siteUrl);
@@ -875,4 +905,5 @@ fs.writeFileSync(`${OUTPUT_DIR}/index.html`, mainHtml);
 
 // Generate SEO files
 generateSitemap(posts);
+generateRss(posts);
 generateRobotsTxt();
