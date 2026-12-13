@@ -225,22 +225,6 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   return `<pre><code${self.renderAttrs(token)}>${highlighted}</code></pre>\n`;
 };
 
-md.renderer.rules.heading_open = (tokens, idx) => {
-  const token = tokens[idx];
-  const nextToken = tokens[idx + 1];
-  if (nextToken && nextToken.type === "inline" && nextToken.content) {
-    const match = nextToken.content.match(/^(.+?)\s*\{#([^}]+)\}\s*$/);
-    if (match) {
-      nextToken.content = match[1].trim();
-      if (nextToken.children?.[0]) {
-        nextToken.children[0].content = match[1].trim();
-      }
-      return `<${token.tag} id="${match[2]}">`;
-    }
-  }
-  return `<${token.tag}>`;
-};
-
 const BASE = fs.readFileSync(`${TEMPLATES_DIR}/base.html`, "utf8");
 const PAGE = fs.readFileSync(`${TEMPLATES_DIR}/page.html`, "utf8");
 const LIST = fs.readFileSync(`${TEMPLATES_DIR}/list.html`, "utf8");
@@ -373,75 +357,81 @@ function copyAsset(sourcePath: string, destPath: string): void {
   }
 }
 
-function generateTOC(content: string): { toc: string; content: string } {
+function generateTOC(content: string): { toc: string; body: string } {
+  const tokens = md.parse(content, {});
   const headings: Array<{ level: number; text: string; id: string }> = [];
-  const headingRegex = /^(#{2,3})\s+(.+)$/gm;
-  let match: RegExpExecArray | null;
   const idCounts: Record<string, number> = {};
 
-  match = headingRegex.exec(content);
-  while (match !== null) {
-    const level = match[1].length;
-    const text = match[2];
-    let id = slugifyHeading(text);
-    
-    // Make IDs unique by appending counter if duplicate
-    if (idCounts[id] !== undefined) {
-      idCounts[id]++;
-      id = `${id}-${idCounts[id]}`;
-    } else {
-      idCounts[id] = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type !== "heading_open") continue;
+    const inline = tokens[i + 1];
+    if (!inline || inline.type !== "inline") continue;
+    const level = Number(token.tag.slice(1));
+
+    const custom = inline.content.match(/^(.*?)\s*\{#([^}\s]+)\}\s*$/);
+    let id = "";
+    if (custom) {
+      id = custom[2];
+      inline.content = custom[1];
+      const last = inline.children?.[inline.children.length - 1];
+      if (last && last.type === "text") {
+        last.content = last.content.replace(/\s*\{#[^}\s]+\}\s*$/, "");
+      }
     }
-    
-    headings.push({ level, text, id });
-    match = headingRegex.exec(content);
+
+    const text = (inline.children || [])
+      .filter((c) => c.type === "text" || c.type === "code_inline")
+      .map((c) => c.content)
+      .join("");
+
+    if (!custom && (level === 2 || level === 3)) {
+      id = slugifyHeading(text);
+      // Make IDs unique by appending counter if duplicate
+      if (idCounts[id] !== undefined) {
+        idCounts[id]++;
+        id = `${id}-${idCounts[id]}`;
+      } else {
+        idCounts[id] = 0;
+      }
+    }
+    if (id) token.attrSet("id", id);
+    if (level === 2 || level === 3) headings.push({ level, text, id });
   }
 
+  const body = md.renderer.render(tokens, md.options, {});
   if (headings.length === 0) {
-    return { toc: "", content };
+    return { toc: "", body };
   }
 
   let tocHtml = "";
-  let prevLevel = 2;
-
-  for (const [i, h] of headings.entries()) {
+  let openH2 = false;
+  let openSub = false;
+  for (const h of headings) {
+    const li = `<li><a href="#${h.id}">${escapeHtml(h.text)}</a>`;
     if (h.level === 2) {
-      if (i > 0 && prevLevel === 3) {
-        tocHtml += "</ul></li>\n";
-      } else if (i > 0) {
-        tocHtml += "</li>\n";
+      if (openSub) {
+        tocHtml += "</ul>";
+        openSub = false;
       }
-      tocHtml += `<li><a href="#${h.id}">${h.text}</a>`;
-    } else if (h.level === 3) {
-      if (prevLevel === 2) {
+      if (openH2) tocHtml += "</li>\n";
+      tocHtml += li;
+      openH2 = true;
+    } else if (!openH2) {
+      tocHtml += `${li}</li>\n`;
+    } else {
+      if (!openSub) {
         tocHtml += "\n<ul>\n";
+        openSub = true;
       }
-      tocHtml += `<li><a href="#${h.id}">${h.text}</a></li>\n`;
+      tocHtml += `${li}</li>\n`;
     }
-    prevLevel = h.level;
   }
-
-  if (prevLevel === 3) {
-    tocHtml += "</ul></li>";
-  } else {
-    tocHtml += "</li>";
-  }
+  if (openSub) tocHtml += "</ul>";
+  if (openH2) tocHtml += "</li>";
 
   const toc = `<nav class="toc"><h2>Table of Contents</h2><ul>\n${tocHtml}\n</ul></nav>`;
-
-  let updatedContent = content;
-  for (const h of headings) {
-    const pattern = new RegExp(
-      `^#{${h.level}}\\s+${h.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-      "m"
-    );
-    updatedContent = updatedContent.replace(
-      pattern,
-      `${"#".repeat(h.level)} ${h.text} {#${h.id}}`
-    );
-  }
-
-  return { toc, content: updatedContent };
+  return { toc, body };
 }
 
 function generateSEO(data: SEOData, fullUrl: string, isArticle = false) {
@@ -557,8 +547,7 @@ function buildFile(filePath: string, allPosts?: Post[]): Post | null {
     throw new Error(`${filePath}: missing or invalid "modified" in frontmatter`);
   }
 
-  const { toc, content: contentWithIds } = generateTOC(content);
-  const body = md.render(contentWithIds);
+  const { toc, body } = generateTOC(content);
   const readingTime = calculateReadingTime(content);
   const slug = slugify(path.basename(filePath, ".md"));
   const directory = path.dirname(filePath).replace(CONTENT_DIR, OUTPUT_DIR);
