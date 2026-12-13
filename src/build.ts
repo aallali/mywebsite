@@ -903,3 +903,40 @@ fs.writeFileSync(`${OUTPUT_DIR}/index.html`, mainHtml);
 generateSitemap(posts);
 generateRss(posts);
 generateRobotsTxt();
+
+// ponytail: warn-only, make it fail the build if users ask
+function checkInternalLinks() {
+  const pages: string[] = [];
+  const collect = (dir: string) => {
+    for (const f of fs.readdirSync(dir)) {
+      const full = path.join(dir, f);
+      if (fs.statSync(full).isDirectory()) collect(full);
+      else if (f.endsWith(".html")) pages.push(full);
+    }
+  };
+  collect(OUTPUT_DIR);
+  const skip = /^(https?:|\/\/|mailto:|tel:|data:|javascript:|#)/;
+  let broken = 0;
+  for (const page of pages) {
+    const html = fs.readFileSync(page, "utf8");
+    for (const m of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      const value = m[1];
+      if (skip.test(value)) continue;
+      const clean = value.split("#")[0].split("?")[0];
+      if (!clean) continue;
+      const target = clean.startsWith("/")
+        ? path.join(OUTPUT_DIR, clean)
+        : path.join(path.dirname(page), clean);
+      const ok =
+        (fs.existsSync(target) && fs.statSync(target).isFile()) ||
+        fs.existsSync(path.join(target, "index.html")) ||
+        fs.existsSync(target + ".html");
+      if (!ok) {
+        broken++;
+        console.log(`⚠ Broken link in ${path.relative(OUTPUT_DIR, page)}: ${value}`);
+      }
+    }
+  }
+  console.log(broken ? `⚠ ${broken} broken internal link(s)` : "✓ Internal links OK");
+}
+checkInternalLinks();
