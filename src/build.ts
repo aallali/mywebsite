@@ -55,6 +55,7 @@ interface Post {
   authorId?: string;
   tags?: string[];
   excerpt?: string;
+  description?: string;
 }
 
 interface SEOData {
@@ -66,7 +67,7 @@ interface SEOData {
   date?: string;
   modified?: string;
   tags?: string[];
-  keywords?: string;
+  keywords?: string | string[];
   [key: string]: string | string[] | undefined;
 }
 
@@ -82,6 +83,8 @@ interface StructuredData {
   image?: string;
   keywords?: string;
   name?: string;
+  mainEntityOfPage?: string;
+  publisher?: { "@type": string; name: string; url: string };
 }
 
 const config: Config = JSON.parse(fs.readFileSync("../config.json", "utf8"));
@@ -444,12 +447,23 @@ function generateTOC(content: string): { toc: string; content: string } {
 function generateSEO(data: SEOData, fullUrl: string, isArticle = false) {
   const description = data.excerpt || data.description || config.description;
 
+  const toList = (v: string | string[] | undefined) =>
+    Array.isArray(v) ? v : v ? String(v).split(",") : [];
+  const keywordList = [
+    ...new Set(
+      [...toList(data.keywords), ...toList(data.tags)]
+        .map((k) => String(k).trim())
+        .filter(Boolean)
+    ),
+  ];
+  const iso = (d: string) => new Date(d).toISOString();
+
   const cssVars = `<style>:root{--bg:${config.colors.background};--text:${config.colors.text};--text-secondary:${config.colors.textSecondary};--accent:${config.colors.accent};}</style>`;
 
   const seo: Record<string, string> = {
-    title: data.title || config.name,
-    description,
-    author: data.author || config.author,
+    title: escapeHtml(data.title || config.name),
+    description: escapeHtml(description),
+    author: escapeHtml(data.author || config.author),
     url: fullUrl,
     name: config.name,
     year: new Date().getFullYear().toString(),
@@ -459,7 +473,7 @@ function generateSEO(data: SEOData, fullUrl: string, isArticle = false) {
     appleTouchIcon: "/assets/apple-touch-icon.png",
     webManifest: "/site.webmanifest",
     keywords: data.keywords
-      ? `<meta name="keywords" content="${data.keywords}" />`
+      ? `<meta name="keywords" content="${escapeHtml(toList(data.keywords).map((k) => String(k).trim()).join(", "))}" />`
       : "",
     canonical: `<link rel="canonical" href="${fullUrl}" />`,
     ogLocale: `<meta property="og:locale" content="en_US" />`,
@@ -467,12 +481,14 @@ function generateSEO(data: SEOData, fullUrl: string, isArticle = false) {
     ogImageWidth: "",
     ogImageHeight: "",
     twitterImage: "",
-    twitterCreator: "",
+    twitterCreator: config.twitter
+      ? `<meta name="twitter:creator" content="@${config.twitter}" />`
+      : "",
     publishDate: data.date
-      ? `<meta property="article:published_time" content="${data.date}" />`
+      ? `<meta property="article:published_time" content="${iso(data.date)}" />`
       : "",
     modifiedDate: data.modified
-      ? `<meta property="article:modified_time" content="${data.modified}" />`
+      ? `<meta property="article:modified_time" content="${iso(data.modified)}" />`
       : "",
     articleAuthor: "",
     structuredData: "",
@@ -480,27 +496,15 @@ function generateSEO(data: SEOData, fullUrl: string, isArticle = false) {
     cssHash,
   };
 
-  // For articles: only include image if post explicitly defines one
-  // For non-articles: use site's OG image
-  if (isArticle && data.image) {
-    let image = data.image;
-    if (!isExternalUrl(image)) {
-      image = `${config.siteUrl}${image}`;
-    }
-    seo.ogImage = `<meta property="og:image" content="${image}" />`;
-    seo.ogImageWidth = `<meta property="og:image:width" content="1200" />`;
-    seo.ogImageHeight = `<meta property="og:image:height" content="630" />`;
-    seo.twitterImage = `<meta name="twitter:image" content="${image}" />`;
-  } else if (!isArticle) {
-    let image = config.ogImage;
-    if (!isExternalUrl(image)) {
-      image = `${config.siteUrl}${image}`;
-    }
-    seo.ogImage = `<meta property="og:image" content="${image}" />`;
-    seo.ogImageWidth = `<meta property="og:image:width" content="1200" />`;
-    seo.ogImageHeight = `<meta property="og:image:height" content="630" />`;
-    seo.twitterImage = `<meta name="twitter:image" content="${image}" />`;
+  // Articles fall back to the site's OG image when they define none
+  let image = data.image || config.ogImage;
+  if (!isExternalUrl(image)) {
+    image = `${config.siteUrl}${image}`;
   }
+  seo.ogImage = `<meta property="og:image" content="${image}" />`;
+  seo.ogImageWidth = `<meta property="og:image:width" content="1200" />`;
+  seo.ogImageHeight = `<meta property="og:image:height" content="630" />`;
+  seo.twitterImage = `<meta name="twitter:image" content="${image}" />`;
 
   if (isArticle && data.date) {
     const structuredDataObj: StructuredData = {
@@ -508,26 +512,25 @@ function generateSEO(data: SEOData, fullUrl: string, isArticle = false) {
       "@type": "BlogPosting",
       headline: data.title,
       description,
-      author: { "@type": "Person", name: seo.author, url: config.siteUrl },
-      datePublished: data.date,
-      dateModified: data.modified || data.date,
+      author: {
+        "@type": "Person",
+        name: data.author || config.author,
+        url: config.siteUrl,
+      },
+      publisher: { "@type": "Person", name: config.author, url: config.siteUrl },
+      datePublished: iso(data.date),
+      dateModified: iso(data.modified || data.date),
       url: fullUrl,
+      mainEntityOfPage: fullUrl,
+      image,
     };
 
-    if (data.image) {
-      let image = data.image;
-      if (!isExternalUrl(image)) {
-        image = `${config.siteUrl}${image}`;
-      }
-      structuredDataObj.image = image;
-    }
-
-    if (data.tags && data.tags.length > 0) {
-      structuredDataObj.keywords = data.tags.join(", ");
+    if (keywordList.length > 0) {
+      structuredDataObj.keywords = keywordList.join(", ");
     }
     seo.structuredData = `<script type="application/ld+json">${JSON.stringify(
       structuredDataObj
-    )}</script>`;
+    ).replace(/</g, "\\u003c")}</script>`;
   } else if (!isArticle && fullUrl === config.siteUrl) {
     seo.structuredData = `<script type="application/ld+json">${JSON.stringify({
       "@context": "https://schema.org",
@@ -546,6 +549,13 @@ function buildFile(filePath: string, allPosts?: Post[]): Post | null {
   const { data, content } = matter(fs.readFileSync(filePath, "utf8"));
 
   if (data.active === false) return null;
+
+  if (!data.date || isNaN(new Date(data.date).getTime())) {
+    throw new Error(`${filePath}: missing or invalid "date" in frontmatter`);
+  }
+  if (data.modified && isNaN(new Date(data.modified).getTime())) {
+    throw new Error(`${filePath}: missing or invalid "modified" in frontmatter`);
+  }
 
   const { toc, content: contentWithIds } = generateTOC(content);
   const body = md.render(contentWithIds);
@@ -593,14 +603,14 @@ function buildFile(filePath: string, allPosts?: Post[]): Post | null {
     
     if (otherPosts.length > 0) {
       const more_articles_items = otherPosts
-        .map(p => `<li><a href="${p.path}">${p.title}</a><div class="more_articles-meta">${p.readingTime} min read</div></li>`)
+        .map(p => `<li><a href="${p.path}">${escapeHtml(p.title)}</a><div class="more_articles-meta">${p.readingTime} min read</div></li>`)
         .join("");
       more_articles_html = `<div class="more_articles"><h3>More ${data.type}</h3><ul>${more_articles_items}</ul></div>`;
     }
   }
 
   const page = render(PAGE, {
-    title: data.title,
+    title: escapeHtml(data.title),
     date: dateTime.date,
     datetime: dateTime.time,
     modified: modifiedMeta,
@@ -610,8 +620,10 @@ function buildFile(filePath: string, allPosts?: Post[]): Post | null {
     type: data.type,
     readingTime: readingTime.toString(),
     url: fullUrl,
+    shareUrl: encodeURIComponent(fullUrl),
+    shareText: encodeURIComponent(data.title),
     image: data.image
-      ? `<img src="${data.image}" alt="${data.title}" style="max-width: 100%; max-height: 400px; display: block; margin: 0 auto 1.5rem auto; border-radius: 4px;" />`
+      ? `<img src="${data.image}" alt="${escapeHtml(data.title)}" style="max-width: 100%; max-height: 400px; display: block; margin: 0 auto 1.5rem auto; border-radius: 4px;" />`
       : "",
     sponsorTop: config.showSponsorBlocks
       ? '<div class="sponsor-block"></div>'
@@ -654,6 +666,7 @@ function buildFile(filePath: string, allPosts?: Post[]): Post | null {
     authorId: data.author,
     tags: data.tags,
     excerpt: data.excerpt,
+    description: data.excerpt || data.description,
   };
 }
 
@@ -687,7 +700,7 @@ function buildIndex(posts: Post[], type: string) {
         ? `<span class="list-modified">${p.modified}</span>`
         : "";
       const dateDisplay = formatDate(p.date);
-      return `<li><time datetime="${p.date}">${dateDisplay}</time><a href="${p.path}">${p.title}</a>${newTag}${modifiedDate}<span class="list-reading-time">${p.readingTime} min read</span></li>`;
+      return `<li><time datetime="${p.date}">${dateDisplay}</time><a href="${p.path}">${escapeHtml(p.title)}</a>${newTag}${modifiedDate}<span class="list-reading-time">${p.readingTime} min read</span></li>`;
     })
     .join("\n");
 
@@ -742,7 +755,7 @@ function generateSitemap(posts: Post[]) {
     })),
     ...posts.map((post) => ({
       loc: `${config.siteUrl}${post.path}`,
-      lastmod: post.date,
+      lastmod: post.modified || post.date,
       priority: "0.6",
       changefreq: "monthly",
     })),
