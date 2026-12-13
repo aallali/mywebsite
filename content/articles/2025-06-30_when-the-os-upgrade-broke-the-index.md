@@ -3,7 +3,7 @@ title: "When the OS Upgrade Broke the Index"
 date: 2025-06-30 21:51:18
 type: articles
 tags: [db, internals, postgres, index, collation]
-description: "A text B-tree depends on the C library's sort order. Change the library under the same data and lookups miss rows and duplicates get in. We reproduce it and catch it with amcheck."
+description: "A text B-tree depends on the C library's sort order. Change the library and lookups miss rows and duplicates get in. We reproduce it and catch it with amcheck."
 keywords: ["PostgreSQL collation", "glibc 2.28", "corrupt index", "REINDEX", "amcheck", "bt_index_check", "locale change", "ICU collation", "collation version", "database internals"]
 active: true
 ---
