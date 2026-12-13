@@ -697,6 +697,19 @@ input.task-list-item-checkbox {
     margin-left: 8px;
 }
 
+.draft-tag {
+    display: inline-block;
+    padding: 0 7px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    border: 1px solid transparent;
+    border-radius: 2em;
+    background-color: #bf8700;
+    color: #ffffff;
+    margin-left: 8px;
+}
+
 .modified-date {
     font-size: 12px;
     color: var(--text-secondary);

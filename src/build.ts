@@ -56,6 +56,7 @@ interface Post {
   tags?: string[];
   excerpt?: string;
   description?: string;
+  draft?: boolean;
 }
 
 interface SEOData {
@@ -92,6 +93,7 @@ const config: Config = JSON.parse(fs.readFileSync("../config.json", "utf8"));
 // Directory constants
 const CONTENT_DIR = "../content";
 const OUTPUT_DIR = "../public";
+const IS_DEV = process.env.NODE_ENV === "dev";
 const TEMPLATES_DIR = "../templates";
 
 const cssContent = fs.readFileSync(`${TEMPLATES_DIR}/style.css`, "utf8");
@@ -536,9 +538,11 @@ function generateSEO(data: SEOData, fullUrl: string, isArticle = false) {
 }
 
 function buildFile(filePath: string, allPosts?: Post[]): Post | null {
+  if (path.basename(filePath).startsWith("_")) return null;
   const { data, content } = matter(fs.readFileSync(filePath, "utf8"));
 
-  if (data.active === false) return null;
+  const isDraft = data.active === false;
+  if (isDraft && !IS_DEV) return null;
 
   if (!data.date || isNaN(new Date(data.date).getTime())) {
     throw new Error(`${filePath}: missing or invalid "date" in frontmatter`);
@@ -599,7 +603,7 @@ function buildFile(filePath: string, allPosts?: Post[]): Post | null {
   }
 
   const page = render(PAGE, {
-    title: escapeHtml(data.title),
+    title: escapeHtml(data.title) + (isDraft ? ' <span class="draft-tag">DRAFT</span>' : ""),
     date: dateTime.date,
     datetime: dateTime.time,
     modified: modifiedMeta,
@@ -656,6 +660,7 @@ function buildFile(filePath: string, allPosts?: Post[]): Post | null {
     tags: data.tags,
     excerpt: data.excerpt,
     description: data.excerpt || data.description,
+    draft: isDraft || undefined,
   };
 }
 
@@ -685,11 +690,12 @@ function buildIndex(posts: Post[], type: string) {
       const postDate = new Date(p.date);
       const isNew = postDate > oneDayAgo;
       const newTag = isNew ? `<span class="new-tag">NEW</span>` : "";
+      const draftTag = p.draft ? `<span class="draft-tag">DRAFT</span>` : "";
       const modifiedDate = p.modified
         ? `<span class="list-modified">${p.modified}</span>`
         : "";
       const dateDisplay = formatDate(p.date);
-      return `<li><time datetime="${p.date}">${dateDisplay}</time><a href="${p.path}">${escapeHtml(p.title)}</a>${newTag}${modifiedDate}<span class="list-reading-time">${p.readingTime} min read</span></li>`;
+      return `<li><time datetime="${p.date}">${dateDisplay}</time><a href="${p.path}">${escapeHtml(p.title)}</a>${newTag}${draftTag}${modifiedDate}<span class="list-reading-time">${p.readingTime} min read</span></li>`;
     })
     .join("\n");
 
@@ -742,7 +748,7 @@ function generateSitemap(posts: Post[]) {
       priority: "0.8",
       changefreq: "daily",
     })),
-    ...posts.map((post) => ({
+    ...posts.filter((p) => !p.draft).map((post) => ({
       loc: `${config.siteUrl}${post.path}`,
       lastmod: post.modified || post.date,
       priority: "0.6",
@@ -772,7 +778,8 @@ ${urls
 }
 
 function generateRss(posts: Post[]) {
-  const items = [...posts]
+  const items = posts
+    .filter((p) => !p.draft)
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
     .map((p) => {
       const url = `${config.siteUrl}${p.path}`;
@@ -808,7 +815,7 @@ function generateRobotsTxt() {
 }
 
 // Build
-if (process.env.NODE_ENV !== "dev") {
+if (!IS_DEV) {
   fs.rmSync(OUTPUT_DIR, { recursive: true, force: true });
 }
 fs.mkdirSync(OUTPUT_DIR, { recursive: true });
