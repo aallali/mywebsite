@@ -3,7 +3,7 @@ title: "Transactions and ACID, With Real Failures"
 date: 2025-03-08 15:52:41
 type: articles
 tags: [db, transactions, acid, concurrency, postgres]
-description: "Learn what a transaction and the four ACID properties really guarantee by breaking atomicity, consistency and isolation on purpose in PostgreSQL and reading the real errors."
+description: "Learn what a transaction and the ACID properties guarantee by breaking atomicity, consistency and isolation on purpose in PostgreSQL and reading the errors."
 keywords: ["database transactions", "ACID", "atomicity consistency isolation durability", "PostgreSQL isolation levels", "lost update", "concurrency"]
 active: true
 ---
